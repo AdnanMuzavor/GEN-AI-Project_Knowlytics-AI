@@ -1,0 +1,21 @@
+[project]
+name = "knowlytics-ai"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Adnan Ismail Shah Muzavor", email = "78341720+AdnanMuzavor@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "langchain>=1.7.1",
+    "langchain-groq>=1.2.1",
+    "python-dotenv>=1.2.5",
+]
+
+[project.scripts]
+knowlytics-ai = "knowlytics_ai:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
