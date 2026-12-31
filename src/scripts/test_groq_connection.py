@@ -1,28 +1,19 @@
 """
-Standalone Groq connection test.
+Standalone test for the Knowlytics AI agent.
 
 Run from the project root:
 
-    uv run python scripts/test_groq_connection.py
+    uv run python src/scripts/test_groq_connection.py
 
 This script verifies that:
-1. The .env file is loaded.
-2. The Groq API key is available.
-3. The LangChain Groq client can be initialised.
-4. Groq can generate a response.
+    1. The application configuration is available.
+    2. The Groq client can be initialized.
+    3. The LangChain agent can be created.
+    4. The agent can process a user question.
+    5. A response can be extracted successfully.
 """
 
 import logging
-import sys
-from pathlib import Path
-
-# Make the project root importable when this script is executed directly.
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-parents=Path(__file__).resolve().parents
-print(list(parents))
-
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 from knowlytics_ai.services.chat_service import ask_assistant
 
@@ -34,28 +25,27 @@ logging.basicConfig(
 
 
 def main() -> None:
-    """Run a simple end-to-end test of the Groq chat service."""
+    """Execute a basic end-to-end agent test."""
 
-    question = "Explain Retrieval Augmented Generation (RAG) in simple terms."
+    question = "Explain Retrieval Augmented Generation in simple terms."
 
-    print("\nConnecting to Groq...")
-    print(f"Question: {question}\n")
+    print("\nTesting Knowlytics AI agent...")
+    print(f"\nQuestion: {question}\n")
 
-    # try:
-    #     response = ask_assistant(question)
+    try:
+        response = ask_assistant(question)
 
-    #     print("=" * 60)
-    #     print("KNOWLYTICS AI RESPONSE")
-    #     print("=" * 60)
-    #     print(response)
-    #     print("=" * 60)
+        print("=" * 60)
+        print("KNOWLYTICS AI RESPONSE")
+        print("=" * 60)
+        print(response)
+        print("=" * 60)
 
-    #     print("\nGroq connection test successful!")
+        print("\nAgent test successful!")
 
-    # except Exception as error:
-    #     print("\nGroq connection test failed.")
-    #     print(f"Error: {error}")
-    #     raise
+    except Exception:
+        logging.exception("Agent test failed.")
+        raise
 
 
 if __name__ == "__main__":

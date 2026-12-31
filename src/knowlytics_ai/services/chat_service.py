@@ -1,104 +1,100 @@
 """
 Chat service.
 
-This module contains the application-level logic for generating responses.
+This module contains the application-level logic for interacting with
+the Knowlytics AI conversational agent.
 
-The service receives a user's question, prepares the prompt, invokes the
-configured LLM, and returns the generated response.
+Responsibilities:
+    - Validate incoming user questions.
+    - Obtain the configured conversational agent.
+    - Invoke the agent with the user's message.
+    - Extract and return the assistant's response.
 
-The UI should call this service instead of communicating directly with
-the LLM provider.
+The Streamlit UI should communicate with this service instead of
+directly interacting with the agent or LLM provider.
 """
 
 import logging
 
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
-
-from knowlytics_ai.llm.groq_client import get_groq_chat_model
+from knowlytics_ai.agents.chat_agent import get_chat_agent
 
 
 logger = logging.getLogger(__name__)
 
-# Define the assistant's behaviour.
-#
-# Later, we will expand this prompt to include:
-# - Retrieved document context
-# - Database schema information
-# - SQL query results
-# - Source citations
-SYSTEM_PROMPT = """
-You are Knowlytics AI, an intelligent knowledge and data assistant.
-
-Your responsibilities:
-1. Answer questions clearly and accurately.
-2. Explain technical concepts in a structured manner.
-3. Use simple language whenever possible.
-4. If you are uncertain, clearly communicate that uncertainty.
-5. Never invent facts, sources, or database results.
-
-At this stage, you are operating as a general-purpose AI assistant.
-You do not yet have access to the user's uploaded documents or databases.
-"""
-
-# Create a reusable prompt template.
-#
-# The system message defines the assistant's behaviour.
-# The human message contains the user's actual question.
-CHAT_PROMPT = ChatPromptTemplate.from_messages(
-    [
-        ("system", SYSTEM_PROMPT),
-        ("human", "{question}"),
-    ]
-)
 
 def ask_assistant(question: str) -> str:
     """
-    Generate an AI response for the supplied question.
+    Generate an assistant response for the supplied question.
 
     Args:
-        question: The question submitted by the user.
+        question:
+            The question submitted by the user.
 
     Returns:
-        str: The assistant's generated response.
+        str:
+            The assistant's generated response.
 
     Raises:
-        ValueError: If the question is empty.
-        Exception: If the underlying LLM request fails.
+        ValueError:
+            If the supplied question is empty.
+
+        Exception:
+            If agent execution fails.
 
     Processing flow:
-        1. Validate the user's question.
-        2. Obtain the configured Groq model.
-        3. Construct a LangChain processing pipeline.
-        4. Invoke the pipeline with the user's question.
-        5. Return the generated text.
+        1. Validate the question.
+        2. Obtain the Knowlytics AI agent.
+        3. Invoke the agent with the user's message.
+        4. Extract the final AI response.
+        5. Return the response as a string.
+
+    Note:
+        Conversation persistence is not configured yet.
+        Each invocation currently receives only the supplied question.
     """
 
+    # Step 1: Validate the incoming question.
     if not question or not question.strip():
         raise ValueError("Please enter a question.")
 
     try:
-        llm = get_groq_chat_model()
 
-        # Build the processing pipeline.
+        # Step 2: Obtain the configured agent.
+        agent = get_chat_agent()
+
+        # Step 3: Prepare the agent input.
         #
-        # CHAT_PROMPT prepares the messages.
-        # llm sends them to Groq and receives a response.
-        # StrOutputParser extracts the textual response.
-        chain = CHAT_PROMPT | llm | StrOutputParser()
+        # LangChain agents use a messages list as their conversation state.
+        # We pass the user's latest message to the agent.
+        agent_input = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": question.strip(),
+                }
+            ]
+        }
 
-        # Execute the pipeline.
-        response = chain.invoke(
-            {
-                "question": question.strip(),
-            }
-        )
+        # Step 4: Execute the agent.
+        #
+        # invoke() runs the agent until it reaches its final state.
+        result = agent.invoke(agent_input)
+
+        # Step 5: Extract the final assistant message.
+        messages = result["messages"]
+
+        if not messages:
+            raise RuntimeError("The agent returned no messages.")
+
+        response = messages[-1].content
+
+        if not isinstance(response, str):
+            raise RuntimeError(
+                "The agent returned an unexpected response format."
+            )
 
         return response.strip()
 
-    except Exception as exception:
-        # Log the full error for developer troubleshooting.
-        # Avoid exposing API keys or internal exception details to end users.
-        logger.exception(f"Failed to generate an assistant response. Exception: {exception}")
-
+    except Exception:
+        logger.exception("Failed to generate an assistant response.")
         raise
