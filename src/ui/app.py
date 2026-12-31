@@ -9,8 +9,10 @@ import streamlit as st
 # 1. APPLICATION CONFIGURATION
 # ============================================================
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DATABASE_DIR = PROJECT_ROOT / "data" / "databases"
+
+from knowlytics_ai.services.chat_service import ask_assistant
 
 DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -832,36 +834,52 @@ def show_assistant():
 
         with st.chat_message("assistant"):
 
-            if not use_documents and not use_database:
+            # if not use_documents and not use_database:
 
-                response = (
-                    "Please select at least one connected "
-                    "information source before asking a question."
-                )
+            #     response = (
+            #         "Please select at least one connected "
+            #         "information source before asking a question."
+            #     )
 
-                st.warning(response)
+            #     st.warning(response)
 
-            else:
+            # else:
 
-                response = (
-                    "Your question has been received! "
-                    "The LangChain RAG and SQL intelligence "
-                    "pipelines will be connected in upcoming phases.\n\n"
-                    "Selected sources:\n"
-                )
+            #     response = (
+            #         "Your question has been received! "
+            #         "The LangChain RAG and SQL intelligence "
+            #         "pipelines will be connected in upcoming phases.\n\n"
+            #         "Selected sources:\n"
+            #     )
 
-                if use_documents:
-                    response += "- Knowledge Base\n"
+            #     if use_documents:
+            #         response += "- Knowledge Base\n"
 
-                if use_database:
-                    response += "- Connected Database\n"
+            #     if use_database:
+            #         response += "- Connected Database\n"
 
-                st.info(response)
+            #     st.info(response)
 
-        st.session_state.chat_history.append({
-            "role": "assistant",
-            "content": response,
-        })
+            with st.spinner("Knowlytics AI is thinking..."):
+
+                try:
+                    response = ask_assistant(question)
+
+                    st.markdown(response)
+
+                    st.session_state.chat_history.append({
+                        "role": "assistant",
+                        "content": response,
+                    })
+
+                except Exception as exception:
+                    st.error(
+                        "Sorry, I couldn't generate a response. "
+                        "Please check your Groq configuration and try again."
+                        f"EXCEPTION {exception} had occured"
+                    )
+
+        
 
 
 # ============================================================
