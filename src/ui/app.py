@@ -3,7 +3,7 @@ import sqlite3
 from pathlib import Path
 
 import streamlit as st
-
+import uuid
 
 # ============================================================
 # 1. APPLICATION CONFIGURATION
@@ -21,6 +21,15 @@ st.set_page_config(
     page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded",
+)
+
+# Give this conversation a unique identifier.
+#
+# setdefault creates the ID only if it does not already exist.
+# Therefore, ordinary Streamlit reruns retain the same conversation.
+st.session_state.setdefault(
+    "chat_thread_id",
+    str(uuid.uuid4()),
 )
 
 
@@ -863,7 +872,10 @@ def show_assistant():
             with st.spinner("Knowlytics AI is thinking..."):
 
                 try:
-                    response = ask_assistant(question)
+                    response = ask_assistant(
+                        question=question,
+                        thread_id=st.session_state.chat_thread_id,
+                    )
 
                     st.markdown(response)
 

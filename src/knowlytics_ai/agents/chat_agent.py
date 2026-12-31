@@ -1,22 +1,17 @@
+
 """
 Knowlytics AI conversational agent.
 
-This module is responsible for constructing the central conversational
-agent used by the application.
+This module constructs the central conversational agent.
 
-The agent is built using LangChain's create_agent() API.
+Responsibilities:
+    - Obtain the configured Groq model.
+    - Define the agent's behaviour.
+    - Attach the SQLite checkpointer.
+    - Create and cache the compiled agent.
 
-Current capabilities:
-    - Conversational responses using the configured Groq model.
-    - Behaviour controlled through a system prompt.
-
-Planned capabilities:
-    - Conversation persistence using a checkpointer.
-    - Context-window management using summarization middleware.
-    - Document retrieval tools.
-    - SQL analysis tools.
-
-The agent is created once and reused by the application.
+The checkpointer allows the agent to persist and restore conversation
+state using a unique thread_id.
 """
 
 import logging
@@ -25,14 +20,11 @@ from functools import lru_cache
 from langchain.agents import create_agent
 
 from knowlytics_ai.llm.groq_client import get_groq_chat_model
+from knowlytics_ai.memory.checkpointer import get_checkpointer
 
 
 logger = logging.getLogger(__name__)
 
-
-# ---------------------------------------------------------------------
-# Agent instructions
-# ---------------------------------------------------------------------
 
 SYSTEM_PROMPT = """
 You are Knowlytics AI, an intelligent knowledge and data assistant.
@@ -60,43 +52,37 @@ capabilities are implemented and made available to you.
 """
 
 
-# ---------------------------------------------------------------------
-# Agent factory
-# ---------------------------------------------------------------------
-
 @lru_cache(maxsize=1)
 def get_chat_agent():
     """
     Create and return the Knowlytics AI conversational agent.
 
-    Processing:
-        1. Obtain the configured Groq chat model.
-        2. Pass the model to LangChain's create_agent().
-        3. Configure the agent's system instructions.
-        4. Return the compiled agent.
+    The agent is configured with:
+        - Groq as its language model.
+        - A central system prompt.
+        - An SQLite checkpointer for persistent conversation state.
 
     Returns:
-        A compiled LangChain agent.
+        A compiled LangChain agent with checkpointing enabled.
 
     Notes:
-        - tools=[] means the agent currently has no external tools.
-        - No checkpointer is configured at this stage.
-        - No summarization middleware is configured at this stage.
-        - The agent instance is cached and reused.
-
-    We will extend this factory when implementing memory and tools.
+        The agent instance is cached and reused by the application.
     """
 
     logger.info("Initializing Knowlytics AI agent.")
 
-    # Obtain our already-configured Groq model.
+    # Obtain the configured Groq model.
     llm = get_groq_chat_model()
 
-    # Construct the agent.
+    # Obtain the persistent SQLite checkpointer.
+    checkpointer = get_checkpointer()
+
+    # Create the agent and attach the checkpointer.
     agent = create_agent(
         model=llm,
         tools=[],
         system_prompt=SYSTEM_PROMPT,
+        checkpointer=checkpointer,
         name="knowlytics_chat_agent",
     )
 

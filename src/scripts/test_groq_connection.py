@@ -1,19 +1,23 @@
+
 """
-Standalone test for the Knowlytics AI agent.
+Persistent conversation memory test.
 
 Run from the project root:
 
-    uv run python src/scripts/test_groq_connection.py
+    uv run python src/scripts/test_groq_connection.py seed
 
-This script verifies that:
-    1. The application configuration is available.
-    2. The Groq client can be initialized.
-    3. The LangChain agent can be created.
-    4. The agent can process a user question.
-    5. A response can be extracted successfully.
+Then stop the process and run:
+
+    uv run python src/scripts/test_groq_connection.py recall
+
+Both executions use the same thread ID.
+
+The recall test verifies that conversation state was persisted
+in the SQLite checkpoint database.
 """
 
 import logging
+import sys
 
 from knowlytics_ai.services.chat_service import ask_assistant
 
@@ -24,28 +28,60 @@ logging.basicConfig(
 )
 
 
+# Keep this ID constant between test executions.
+TEST_THREAD_ID = "knowlytics-persistence-test-001"
+
+TEST_CODE = "ORBIT-742"
+
+
 def main() -> None:
-    """Execute a basic end-to-end agent test."""
+    """Execute the selected persistence test."""
 
-    question = "Explain Retrieval Augmented Generation in simple terms."
+    if len(sys.argv) != 2 or sys.argv[1] not in {"seed", "recall"}:
+        print("Usage:")
+        print("  uv run python src/scripts/test_groq_connection.py seed")
+        print("  uv run python src/scripts/test_groq_connection.py recall")
+        return
 
-    print("\nTesting Knowlytics AI agent...")
-    print(f"\nQuestion: {question}\n")
+    mode = sys.argv[1]
 
-    try:
-        response = ask_assistant(question)
+    if mode == "seed":
 
-        print("=" * 60)
-        print("KNOWLYTICS AI RESPONSE")
-        print("=" * 60)
-        print(response)
-        print("=" * 60)
+        question = (
+            f"Remember this test code for our conversation: {TEST_CODE}. "
+            "Reply with a short confirmation."
+        )
 
-        print("\nAgent test successful!")
+    else:
 
-    except Exception:
-        logging.exception("Agent test failed.")
-        raise
+        question = (
+            "What exact test code did I ask you to remember earlier? "
+            "Return only the code."
+        )
+
+    print(f"\nTest mode: {mode}")
+    print(f"Thread ID: {TEST_THREAD_ID}")
+    print(f"Question: {question}\n")
+
+    response = ask_assistant(
+        question=question,
+        thread_id=TEST_THREAD_ID,
+    )
+
+    print("=" * 60)
+    print("KNOWLYTICS AI RESPONSE")
+    print("=" * 60)
+    print(response)
+    print("=" * 60)
+
+    if mode == "recall":
+        if TEST_CODE in response:
+            print("\nSUCCESS: Persistent conversation memory verified!")
+        else:
+            print(
+                "\nWARNING: The expected code was not found. "
+                "Inspect the saved thread and model response."
+            )
 
 
 if __name__ == "__main__":

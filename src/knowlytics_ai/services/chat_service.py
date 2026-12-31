@@ -1,17 +1,19 @@
+
 """
 Chat service.
 
-This module contains the application-level logic for interacting with
-the Knowlytics AI conversational agent.
+This module exposes the application-level interface for interacting
+with the Knowlytics AI conversational agent.
 
 Responsibilities:
     - Validate incoming user questions.
-    - Obtain the configured conversational agent.
-    - Invoke the agent with the user's message.
+    - Validate the conversation thread identifier.
+    - Obtain the configured agent.
+    - Invoke the agent using the supplied thread ID.
     - Extract and return the assistant's response.
 
-The Streamlit UI should communicate with this service instead of
-directly interacting with the agent or LLM provider.
+The checkpointer uses the thread ID to retrieve and persist the
+corresponding conversation state.
 """
 
 import logging
@@ -22,13 +24,19 @@ from knowlytics_ai.agents.chat_agent import get_chat_agent
 logger = logging.getLogger(__name__)
 
 
-def ask_assistant(question: str) -> str:
+def ask_assistant(question: str, thread_id: str) -> str:
     """
-    Generate an assistant response for the supplied question.
+    Generate an AI response within an existing conversation thread.
 
     Args:
         question:
-            The question submitted by the user.
+            The latest question submitted by the user.
+
+        thread_id:
+            Unique identifier for the conversation.
+
+            Reusing the same thread_id allows the agent to continue
+            the corresponding conversation.
 
     Returns:
         str:
@@ -36,36 +44,45 @@ def ask_assistant(question: str) -> str:
 
     Raises:
         ValueError:
-            If the supplied question is empty.
+            If the question or thread ID is empty.
 
         Exception:
             If agent execution fails.
 
     Processing flow:
-        1. Validate the question.
-        2. Obtain the Knowlytics AI agent.
-        3. Invoke the agent with the user's message.
-        4. Extract the final AI response.
-        5. Return the response as a string.
-
-    Note:
-        Conversation persistence is not configured yet.
-        Each invocation currently receives only the supplied question.
+        1. Validate the question and thread ID.
+        2. Obtain the configured agent.
+        3. Build the agent configuration using the thread ID.
+        4. Invoke the agent with the latest user message.
+        5. Extract the final assistant response.
     """
 
-    # Step 1: Validate the incoming question.
+    # Step 1: Validate the input.
     if not question or not question.strip():
         raise ValueError("Please enter a question.")
+
+    if not thread_id or not thread_id.strip():
+        raise ValueError("A valid conversation thread ID is required.")
 
     try:
 
         # Step 2: Obtain the configured agent.
         agent = get_chat_agent()
 
-        # Step 3: Prepare the agent input.
+        # Step 3: Configure the conversation thread.
         #
-        # LangChain agents use a messages list as their conversation state.
-        # We pass the user's latest message to the agent.
+        # LangGraph uses configurable.thread_id to identify
+        # the conversation whose state should be restored.
+        config = {
+            "configurable": {
+                "thread_id": thread_id.strip(),
+            }
+        }
+
+        # Step 4: Prepare the latest user message.
+        #
+        # We only send the latest message here.
+        # The checkpointer restores previous messages automatically.
         agent_input = {
             "messages": [
                 {
@@ -75,12 +92,13 @@ def ask_assistant(question: str) -> str:
             ]
         }
 
-        # Step 4: Execute the agent.
-        #
-        # invoke() runs the agent until it reaches its final state.
-        result = agent.invoke(agent_input)
+        # Step 5: Invoke the agent.
+        result = agent.invoke(
+            agent_input,
+            config=config,
+        )
 
-        # Step 5: Extract the final assistant message.
+        # Step 6: Extract the final assistant message.
         messages = result["messages"]
 
         if not messages:
@@ -96,5 +114,8 @@ def ask_assistant(question: str) -> str:
         return response.strip()
 
     except Exception:
-        logger.exception("Failed to generate an assistant response.")
+        logger.exception(
+            "Failed to generate a response for thread_id=%s",
+            thread_id,
+        )
         raise
