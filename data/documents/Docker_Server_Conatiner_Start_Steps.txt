@@ -1,0 +1,143 @@
+docker run -p 8080:8080 -p 9990:9990 -it jboss/wildfly:20.0.1.Final /opt/jboss/wildfly/bin/standalone.sh -b 0.0.0.0 -b management 0.0.0.0
+
+
+----------------------------------------------------------------------
+----------------------1: MANUAL SETUP---------------------------------
+----------------------------------------------------------------------
+First: Let's setup the wildfly server container and do all steps on container we used to do manually
+
+1) Launch the container along with bash 
+docker run -p 8080:8080 -p 9990:9990 -it jboss/wildfly:20.0.1.Final /bin/bash
+
+2) Add users/management user
+2.1) Go to bind folder
+cd /opt/jboss/wildfly/bin
+2.2) Run command to add user
+./add-user.sh
+
+3) Start the server using 
+/opt/jboss/wildfly/bin/standalone.sh -b 0.0.0.0 -b management 0.0.0.0
+
+Command breakdown:
+
+3.1) /opt/jboss/wildfly/bin/standalone.sh:
+
+This is the script that starts the WildFly server in standalone mode.
+The path specifies where the WildFly installation is located in the filesystem (in this case, it’s in /opt/jboss/wildfly/bin).
+
+3.2) -b 0.0.0.0:
+
+The -b option stands for "bind address."
+Specifying 0.0.0.0 means that the WildFly server will accept connections on all available network interfaces (IP addresses) of the host machine. This is useful when you want to allow access from external clients, not just from the localhost.
+
+3.3) -b management 0.0.0.0:
+
+This option is similar to the -b option, but it specifically sets the bind address for the management interface.
+By using -bmanagement 0.0.0.0, you allow the management console and the management API to be accessed from any IP address, not just from localhost. This means that you can connect to the management interface from another machine.
+
+4) Visit: http://localhost:9990/console/index.html , add uname and password to access the server
+
+5) Deplay the application using admin UI
+
+6) Access the application at: http://localhost:8080/java-application-0.0.1-SNAPSHOT/helloapi
+
+
+-----------------------------------------------------------------------------------------
+----------------------------2: Converting to docker file------------------------------
+-----------------------------------------------------------------------------------------
+Dockerfile
+-----------------------------------------------------------------------------------
+# Use the official WildFly image
+FROM jboss/wildfly:20.0.1.Final
+
+# Set the working directory
+WORKDIR /opt/jboss/wildfly/bin
+
+# Add a management user
+RUN echo "Adding management user..." && \
+    ./add-user.sh -u admin -p system -s
+
+# Copy your application files into the deployments directory
+COPY /java-apps-wars/javaapp2.war /opt/jboss/wildfly/standalone/deployments/
+
+# Expose the required ports
+EXPOSE 8080 9990
+
+# Start the WildFly server
+CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-b", "0.0.0.0", "-bmanagement", "0.0.0.0"]
+
+-----------------------------------------------------------------------------------
+Create image using docker build . -t my-wildfly-app
+-----------------------------------------------------------------------------------
+Run image and expose the ports
+docker run -p 8080:8080 -p 9990:9990 my-wildfly-app
+-----------------------------------------------------------------------------------
+Access at: http://localhost:9990/console/index.html [uname: admin, pw: system (NOT NEEDED ANYMORE)]
+-----------------------------------------------------------------------------------
+Deploy war file [Already deployed by docker file]
+-----------------------------------------------------------------------------------
+Access at: http://localhost:8080/<war_file-name>/helloapi
+-----------------------------------------------------------------------------------------
+
+-----------------------------------------------------------------------------------------
+-------------------------3: Understanding the docker file--------------------------------
+-----------------------------------------------------------------------------------------
+Certainly! Here's a detailed line-by-line explanation of the Dockerfile you provided, along with the significance of each command and the potential implications of omitting them.
+
+### Dockerfile Breakdown
+
+```dockerfile
+# Use the official WildFly image
+FROM jboss/wildfly:20.0.1.Final
+```
+- **Explanation**: This line specifies the base image for the Docker container. In this case, it uses the official WildFly image from Docker Hub, tagged with version `20.0.1.Final`.
+- **Importance**: This is critical as it provides the environment for running your Java applications. WildFly is a Java EE application server that provides services like dependency injection, transaction management, and more.
+- **What if it was not there?**: If this line were missing, the Dockerfile would not know what base image to use, leading to an error during the build process.
+
+```dockerfile
+# Set the working directory
+WORKDIR /opt/jboss/wildfly/bin
+```
+- **Explanation**: This command sets the working directory inside the container to `/opt/jboss/wildfly/bin`. All subsequent commands will be run in this directory.
+- **Importance**: It organizes the file structure and ensures that commands that rely on paths will function correctly. It is particularly useful for scripts and commands that are executed in the context of this directory.
+- **What if it was not there?**: If you do not set a working directory, you would need to use absolute paths for every command, which can make the Dockerfile more cumbersome and error-prone.
+
+```dockerfile
+# Add a management user
+RUN echo "Adding management user..." && \
+    ./add-user.sh -u admin -p system -s
+```
+- **Explanation**: This line runs a shell command that executes the `add-user.sh` script to create a management user for the WildFly server with the username `admin` and password `system`. The `-s` flag indicates that the user is to be added as a "superuser."
+- **Importance**: Creating a management user is essential for accessing the WildFly management console, where you can deploy applications and configure server settings.
+- **What if it was not there?**: If this command were omitted, you would not have a management user set up, making it impossible to access the WildFly management console. You would need to add a user manually, which defeats the purpose of automating the setup with Docker.
+
+```dockerfile
+# Copy your application files into the deployments directory
+COPY /java-apps-wars/javaapp2.war /opt/jboss/wildfly/standalone/deployments/
+```
+- **Explanation**: This command copies your application `.war` file from the specified source path on the host machine to the deployments directory of WildFly inside the container.
+- **Importance**: This is how your application gets included in the Docker image. WildFly automatically deploys `.war` files placed in the `deployments` directory.
+- **What if it was not there?**: If this line were absent, your application would not be included in the container, and therefore, it could not be deployed or accessed via WildFly.
+
+```dockerfile
+# Expose the required ports
+EXPOSE 8080 9990
+```
+- **Explanation**: This line tells Docker that the container listens on the specified network ports at runtime. Port `8080` is for HTTP traffic, while port `9990` is for the management console.
+- **Importance**: Exposing ports is necessary for network traffic to flow into and out of the container, allowing users and other applications to connect to the WildFly server and its management console.
+- **What if it was not there?**: If the ports are not exposed, they won't be accessible from outside the container, which means you won't be able to access your application or the management console.
+
+```dockerfile
+# Start the WildFly server
+CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-b", "0.0.0.0", "-bmanagement", "0.0.0.0"]
+```
+- **Explanation**: This command specifies the default action to run when the container starts. It executes the `standalone.sh` script to launch the WildFly server in standalone mode, binding it to all network interfaces.
+- **Importance**: This is essential as it starts the application server, making your application available for use. The binding options ensure that the server is accessible from outside the container.
+- **What if it was not there?**: Without this command, the container would start and immediately exit because there would be no foreground process to keep it alive. You wouldn't be able to interact with your application.
+
+### Summary
+Each line in the Dockerfile serves a critical purpose in setting up your WildFly environment, preparing it for application deployment, and ensuring proper access. Omitting any of these lines would lead to a failure in building the container or deploying your application, resulting in an incomplete or non-functional environment. 
+
+By following this structure, you create a streamlined process for deploying your applications in Docker, allowing for consistency, efficiency, and ease of management. May Allah bless your efforts and guide you in your development journey!
+
+
