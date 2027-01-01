@@ -40,6 +40,8 @@ class Settings:
 
     groq_api_key: str
     groq_model: str
+    summary_trigger_token_count:int
+    summary_trigger_messages_keep_count:int
 
 
 @lru_cache(maxsize=1)
@@ -60,13 +62,18 @@ def get_settings() -> Settings:
 
     api_key = os.getenv("GROQ_API_KEY")
     model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    summary_trigger_token_count=os.getenv("SUMMARY_TRIGGER_TOKENS", 120)
+    summary_trigger_messages_keep_count = os.getenv("SUMMARY_KEEP_MESSAGES", 2)
 
     if not api_key:
         raise ValueError(
             "GROQ_API_KEY is missing. Please configure it in your root .env file."
         )
-
+    print("Seetings Values are: ")
+    print(api_key,model,summary_trigger_token_count,summary_trigger_messages_keep_count)
     return Settings(
         groq_api_key=api_key,
         groq_model=model,
+        summary_trigger_token_count=int(summary_trigger_token_count),
+        summary_trigger_messages_keep_count=int(summary_trigger_messages_keep_count)
     )

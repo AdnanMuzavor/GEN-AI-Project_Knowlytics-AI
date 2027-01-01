@@ -18,10 +18,11 @@ import logging
 from functools import lru_cache
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
 
 from knowlytics_ai.llm.groq_client import get_groq_chat_model
 from knowlytics_ai.memory.checkpointer import get_checkpointer
-
+from knowlytics_ai.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,15 @@ You do not yet have access to:
 Do not claim to have accessed these resources unless the corresponding
 capabilities are implemented and made available to you.
 """
+# ---------------------------------------------------------------------
+# Summarization configuration
+# ---------------------------------------------------------------------
 
+settings = get_settings()
+
+SUMMARY_TRIGGER = ("tokens", settings.summary_trigger_token_count)
+
+SUMMARY_KEEP = ("messages", settings.summary_trigger_messages_keep_count)
 
 @lru_cache(maxsize=1)
 def get_chat_agent():
@@ -77,11 +86,22 @@ def get_chat_agent():
     # Obtain the persistent SQLite checkpointer.
     checkpointer = get_checkpointer()
 
+    # Configure conversation summarization.
+    summarization_middleware = SummarizationMiddleware(
+        model=llm,
+        trigger=SUMMARY_TRIGGER,
+        keep=SUMMARY_KEEP,
+    )
+
+
     # Create the agent and attach the checkpointer.
     agent = create_agent(
         model=llm,
         tools=[],
         system_prompt=SYSTEM_PROMPT,
+        middleware=[
+            summarization_middleware,
+        ],
         checkpointer=checkpointer,
         name="knowlytics_chat_agent",
     )
