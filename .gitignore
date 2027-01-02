@@ -30,3 +30,6 @@ Thumbs.db
 
 # Persistent conversation data
 data/checkpoints/
+
+# ChromaDB persistent vector database
+data/chroma/
