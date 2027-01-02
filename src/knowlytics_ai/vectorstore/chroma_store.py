@@ -126,6 +126,24 @@ def add_documents(documents: list[Document]) -> list[str]:
     )
 
     return document_ids
+def delete_documents_by_id(document_id: str) -> None:
+    """
+    Delete all chunks belonging to a document from ChromaDB.
+    """
+
+    if not document_id.strip():
+        raise ValueError("Document ID cannot be empty.")
+
+    vector_store = get_vector_store()
+
+    vector_store.delete(
+        where={"document_id": document_id}
+    )
+
+    logger.info(
+        "Deleted chunks for document ID: %s",
+        document_id,
+    )
 
 
 def similarity_search(

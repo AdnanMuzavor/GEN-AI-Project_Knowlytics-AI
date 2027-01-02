@@ -14,6 +14,13 @@ DATABASE_DIR = PROJECT_ROOT / "data" / "databases"
 
 from knowlytics_ai.services.chat_service import ask_assistant
 
+from knowlytics_ai.services.document_service import (
+    index_uploaded_document,
+    delete_indexed_document,
+    get_document_id,
+)
+from knowlytics_ai.services.rag_service import ask_documents
+
 DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
 st.set_page_config(
@@ -46,6 +53,7 @@ DEFAULT_STATE = {
     "database_tables": [],
     "chat_history": [],
     "query_history": [],
+    "upload_widget_version": 0,
 }
 
 for key, value in DEFAULT_STATE.items():
@@ -316,6 +324,101 @@ st.markdown(
         border-color: #28364A !important;
     }
 
+    /* ---------------- AI ASSISTANT ---------------- */
+
+    /* Keep the chat workspace visually consistent. */
+    [data-testid="stChatMessage"] {
+        background: #172235 !important;
+        border: 1px solid #28364A !important;
+        border-radius: 14px !important;
+        padding: 16px 20px !important;
+        margin-bottom: 14px !important;
+    }
+
+    /* Assistant and user messages */
+    [data-testid="stChatMessage"] p {
+        color: #E2E8F0 !important;
+        line-height: 1.7 !important;
+    }
+
+    /* Fixed bottom area behind chat input */
+    [data-testid="stBottom"] {
+        background: #0B1120 !important;
+        border-top: 1px solid #263244 !important;
+    }
+
+    /* Chat input container */
+    [data-testid="stChatInput"] {
+        background: #172235 !important;
+        border: 1px solid #334155 !important;
+        border-radius: 14px !important;
+        padding: 5px !important;
+    }
+
+    /* Actual text input */
+    [data-testid="stChatInput"] textarea {
+        background: #172235 !important;
+        color: #F8FAFC !important;
+        border: none !important;
+        caret-color: #38BDF8 !important;
+    }
+
+    /* Placeholder */
+    [data-testid="stChatInput"] textarea::placeholder {
+        color: #94A3B8 !important;
+    }
+
+    /* Focus state */
+    [data-testid="stChatInput"]:focus-within {
+        border-color: #38BDF8 !important;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.12) !important;
+    }
+
+    /* Source selection area */
+    .source-panel {
+        background: #172235;
+        border: 1px solid #28364A;
+        border-radius: 12px;
+        padding: 16px 18px;
+        margin: 15px 0 25px 0;
+    }
+
+    .source-heading {
+        color: #F8FAFC;
+        font-size: 14px;
+        font-weight: 700;
+        margin-bottom: 5px;
+    }
+
+    .source-description {
+        color: #94A3B8;
+        font-size: 12px;
+    }
+
+    /* Empty conversation state */
+    .chat-welcome {
+        background: linear-gradient(
+            135deg,
+            #172235,
+            #111C2E
+        );
+        border: 1px solid #28364A;
+        border-radius: 16px;
+        padding: 28px;
+        margin: 22px 0;
+    }
+
+    .chat-welcome h3 {
+        color: #F8FAFC !important;
+        margin-bottom: 8px;
+    }
+
+    .chat-welcome p {
+        color: #94A3B8 !important;
+        font-size: 14px;
+        line-height: 1.7;
+    }
+
     </style>
     """,
     unsafe_allow_html=True,
@@ -522,6 +625,8 @@ def show_overview():
 # 7. KNOWLEDGE BASE PAGE
 # ============================================================
 
+
+
 def show_knowledge_base():
 
     page_header(
@@ -531,78 +636,177 @@ def show_knowledge_base():
 
     st.subheader("Upload documents")
 
+    # Changing the widget key after processing resets the uploader.
+    uploader_key = (
+        f"document_uploader_{st.session_state.upload_widget_version}"
+    )
+
     uploaded_files = st.file_uploader(
         "Drag and drop your documents here",
         type=["pdf", "docx", "txt"],
         accept_multiple_files=True,
+        key=uploader_key,
         help="Supported formats: PDF, DOCX and TXT",
     )
 
     if uploaded_files:
 
-        if st.button("Add documents", type="primary"):
+        if st.button(
+            "Add documents",
+            type="primary",
+            key="add_documents_button",
+        ):
 
-            existing_names = {
-                doc["name"] for doc in st.session_state.documents
-            }
+            indexed_count = 0
+            duplicate_count = 0
+            failed_count = 0
 
-            added_count = 0
+            for uploaded_file in uploaded_files:
 
-            for file in uploaded_files:
+                try:
+                    file_bytes = uploaded_file.getvalue()
 
-                if file.name in existing_names:
-                    continue
+                    # Check identity before doing expensive indexing.
+                    document_id = get_document_id(
+                        uploaded_file.name,
+                        file_bytes,
+                    )
 
-                st.session_state.documents.append({
-                    "name": file.name,
-                    "size": file.size,
-                    "status": "Awaiting indexing integration",
-                    "type": file.name.split(".")[-1].upper(),
-                })
+                    existing_ids = {
+                        doc["document_id"]
+                        for doc in st.session_state.documents
+                    }
 
-                added_count += 1
+                    if document_id in existing_ids:
+                        duplicate_count += 1
+                        continue
 
-            st.success(
-                f"{added_count} document(s) added to the UI session."
-            )
+                    with st.spinner(
+                        f"Indexing {uploaded_file.name}..."
+                    ):
+
+                        result = index_uploaded_document(
+                            filename=uploaded_file.name,
+                            file_bytes=file_bytes,
+                        )
+
+                    st.session_state.documents.append({
+                        "document_id": result["document_id"],
+                        "content_hash": result["content_hash"],
+                        "name": result["filename"],
+                        "stored_path": result["stored_path"],
+                        "size": uploaded_file.size,
+                        "status": "Indexed",
+                        "chunk_count": result["chunk_count"],
+                        "type": (
+                            uploaded_file.name
+                            .rsplit(".", 1)[-1]
+                            .upper()
+                        ),
+                    })
+
+                    indexed_count += 1
+
+                except Exception as error:
+
+                    failed_count += 1
+
+                    st.error(
+                        f"Failed to index {uploaded_file.name}: {error}"
+                    )
+
+            if indexed_count:
+                st.success(
+                    f"Successfully indexed {indexed_count} document(s)."
+                )
+
+            if duplicate_count:
+                st.info(
+                    f"Skipped {duplicate_count} duplicate file(s). "
+                    "They were already indexed."
+                )
+
+            if failed_count:
+                st.warning(
+                    f"Failed to index {failed_count} document(s)."
+                )
+
+            # Give the uploader a new widget identity.
+            # This clears the previously selected files.
+            st.session_state.upload_widget_version += 1
+
+            st.rerun()
 
     st.divider()
+
     st.subheader("Your documents")
 
     if not st.session_state.documents:
 
         st.info(
-            "No documents added yet. Upload your first document above."
+            "No documents indexed yet. Upload your first document above."
         )
 
     else:
 
-        for index, document in enumerate(
-            st.session_state.documents
-        ):
+        for document in st.session_state.documents:
 
-            col1, col2, col3 = st.columns([4, 2, 1])
+            with st.container(border=True):
 
-            with col1:
-                st.write(f"📄 **{document['name']}**")
-                st.caption(
-                    f"{document['type']} • "
-                    f"{document['size'] / 1024:.1f} KB"
-                )
+                col1, col2, col3 = st.columns([4, 1.5, 0.7])
 
-            with col2:
-                st.warning(document["status"])
+                with col1:
 
-            with col3:
-                if st.button("🗑️", key=f"delete_doc_{index}"):
-                    st.session_state.documents.pop(index)
-                    st.rerun()
+                    st.markdown(
+                        f"**📄 {document['name']}**"
+                    )
+
+                    st.caption(
+                        f"{document['type']} · "
+                        f"{document['size'] / 1024:.1f} KB · "
+                        f"{document['chunk_count']} chunks"
+                    )
+
+                with col2:
+                    st.success("Indexed")
+
+                with col3:
+
+                    if st.button(
+                        "🗑️",
+                        key=f"delete_{document['document_id']}",
+                        help="Delete this document",
+                    ):
+
+                        try:
+
+                            delete_indexed_document(document)
+
+                            st.session_state.documents = [
+                                doc
+                                for doc in st.session_state.documents
+                                if doc["document_id"]
+                                != document["document_id"]
+                            ]
+
+                            st.success(
+                                f"{document['name']} deleted successfully."
+                            )
+
+                            st.rerun()
+
+                        except Exception as error:
+
+                            st.error(
+                                f"Could not delete "
+                                f"{document['name']}: {error}"
+                            )
 
     st.divider()
 
     st.caption(
-        "Document indexing, embeddings and Chroma integration "
-        "will be implemented in the RAG development phase."
+        "Documents are processed and indexed in ChromaDB "
+        "for retrieval-augmented question answering."
     )
 
 
@@ -794,36 +998,148 @@ def show_database_connections():
 # 9. AI ASSISTANT PAGE
 # ============================================================
 
+
 def show_assistant():
 
     page_header(
         "AI Assistant",
-        "Ask questions across your documents and structured databases.",
+        "Your intelligent workspace for document-based "
+        "question answering and database analytics.",
+    )
+
+    # --------------------------------------------------
+    # SOURCE SELECTION
+    # --------------------------------------------------
+
+    st.markdown(
+        """
+        <div class="source-panel">
+            <div class="source-heading">
+                CONNECTED KNOWLEDGE SOURCES
+            </div>
+            <div class="source-description">
+                Choose which information sources Knowlytics AI
+                should use to answer your question.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     col1, col2 = st.columns(2)
 
     with col1:
+
         use_documents = st.checkbox(
-            "📚 Use Knowledge Base",
+            "📚 Knowledge Base",
             value=bool(st.session_state.documents),
             disabled=not bool(st.session_state.documents),
+            help="Search your indexed PDF, DOCX and TXT documents.",
         )
+
+        if st.session_state.documents:
+            st.caption(
+                f"{len(st.session_state.documents)} "
+                "indexed document(s) available"
+            )
+        else:
+            st.caption("Upload documents to enable this source.")
 
     with col2:
+
         use_database = st.checkbox(
-            "🗄️ Use Connected Database",
+            "🗄️ Connected Database",
             value=st.session_state.database_connected,
             disabled=not st.session_state.database_connected,
+            help="Query your connected SQL database.",
         )
 
+        if st.session_state.database_connected:
+            st.caption(
+                f"Connected: {st.session_state.database_name}"
+            )
+        else:
+            st.caption("Connect a database to enable this source.")
+
     st.divider()
-    st.caption("CONVERSATION")
 
-    for message in st.session_state.chat_history:
+    # --------------------------------------------------
+    # CONVERSATION
+    # --------------------------------------------------
 
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+    if not st.session_state.chat_history:
+
+        st.markdown(
+            """
+            <div class="chat-welcome">
+                <h3>👋 Welcome to Knowlytics AI</h3>
+                <p>
+                    Ask questions, explore your documents and
+                    discover insights from your connected data.
+                    Select a knowledge source above and start
+                    your conversation.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown("**Things you can ask:**")
+
+        example_col1, example_col2 = st.columns(2)
+
+        with example_col1:
+            st.markdown(
+                """
+                - Summarise the uploaded document.
+                - What are the key findings?
+                """
+            )
+
+        with example_col2:
+            st.markdown(
+                """
+                - Find important information about a topic.
+                - Compare information across documents.
+                """
+            )
+
+    else:
+
+        st.caption("CONVERSATION")
+
+        for message in st.session_state.chat_history:
+
+            with st.chat_message(message["role"]):
+
+                st.markdown(message["content"])
+
+                sources = message.get("sources", [])
+
+                if sources:
+
+                    with st.expander(
+                        f"📚 View {len(sources)} retrieved source(s)"
+                    ):
+
+                        for source in sources:
+
+                            page = source.get("page")
+
+                            st.markdown(
+                                f"**[{source['label']}] "
+                                f"{source['source']}**"
+                            )
+
+                            if page is not None:
+                                st.caption(f"Page: {page}")
+
+                            st.write(source["content"])
+                            st.divider()
+
+    # --------------------------------------------------
+    # USER QUESTION
+    # --------------------------------------------------
 
     question = st.chat_input(
         "Ask Knowlytics AI anything..."
@@ -843,53 +1159,79 @@ def show_assistant():
 
         with st.chat_message("assistant"):
 
-            # if not use_documents and not use_database:
-
-            #     response = (
-            #         "Please select at least one connected "
-            #         "information source before asking a question."
-            #     )
-
-            #     st.warning(response)
-
-            # else:
-
-            #     response = (
-            #         "Your question has been received! "
-            #         "The LangChain RAG and SQL intelligence "
-            #         "pipelines will be connected in upcoming phases.\n\n"
-            #         "Selected sources:\n"
-            #     )
-
-            #     if use_documents:
-            #         response += "- Knowledge Base\n"
-
-            #     if use_database:
-            #         response += "- Connected Database\n"
-
-            #     st.info(response)
-
-            with st.spinner("Knowlytics AI is thinking..."):
+            with st.spinner("Thinking..."):
 
                 try:
-                    response = ask_assistant(
-                        question=question,
-                        thread_id=st.session_state.chat_thread_id,
-                    )
+
+                    sources = []
+
+                    if use_documents and use_database:
+
+                        response = (
+                            "Using documents and databases together "
+                            "is not supported yet. Please select "
+                            "one source at a time."
+                        )
+
+                    elif use_documents:
+
+                        result = ask_documents(question)
+
+                        response = result["answer"]
+                        sources = result["sources"]
+
+                    elif use_database:
+
+                        response = (
+                            "Database question answering will be "
+                            "available in the upcoming SQL "
+                            "intelligence milestone."
+                        )
+
+                    else:
+
+                        response = ask_assistant(
+                            question=question,
+                            thread_id=st.session_state.chat_thread_id,
+                        )
 
                     st.markdown(response)
+
+                    if sources:
+
+                        with st.expander(
+                            f"📚 View {len(sources)} retrieved source(s)"
+                        ):
+
+                            for source in sources:
+
+                                st.markdown(
+                                    f"**[{source['label']}] "
+                                    f"{source['source']}**"
+                                )
+
+                                if source.get("page") is not None:
+                                    st.caption(
+                                        f"Page: {source['page']}"
+                                    )
+
+                                st.write(source["content"])
+                                st.divider()
 
                     st.session_state.chat_history.append({
                         "role": "assistant",
                         "content": response,
+                        "sources": sources,
                     })
 
-                except Exception as exception:
+                except Exception:
+
                     st.error(
-                        "Sorry, I couldn't generate a response. "
-                        "Please check your Groq configuration and try again."
-                        f"EXCEPTION {exception} had occured"
+                        "Unable to generate a response. "
+                        "Please check the application logs."
                     )
+
+                    st.exception(Exception)
 
         
 
